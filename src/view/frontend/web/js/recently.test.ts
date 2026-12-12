@@ -71,6 +71,24 @@ describe("recording", () => {
 
         expect(recentIds("viewed", config(), { now: NOW })).toEqual(["9"]);
     });
+
+    it("keeps only the declared fields of what it finds in storage", () => {
+        window.localStorage.setItem(
+            STORAGE_KEYS.viewed,
+            JSON.stringify([
+                { id: "5", at: NOW, scope: "website-1", injected: "<img src=x>" },
+                { id: "6", scope: "website-1" },
+                "junk",
+            ]),
+        );
+
+        record("viewed", "9", config(), { now: NOW + 1000 });
+
+        expect(JSON.parse(window.localStorage.getItem(STORAGE_KEYS.viewed) ?? "[]")).toEqual([
+            { id: "9", at: NOW + 1000, scope: "website-1" },
+            { id: "5", at: NOW, scope: "website-1" },
+        ]);
+    });
 });
 
 describe("reading", () => {
@@ -100,7 +118,7 @@ describe("reading", () => {
 
     it("merges what the server remembers, newest first, without repeats", () => {
         record("viewed", "5", config(), { now: NOW });
-        const remote = serverEntries({ "5": { added_at: 1, product_id: "5" }, "8": { added_at: (NOW + 5000) / 1000, product_id: "8" } });
+        const remote = serverEntries({ "5": { added_at: "1", product_id: "5" }, "8": { added_at: String((NOW + 5000) / 1000), product_id: "8" } });
 
         const ids = recentIds("viewed", config(), { now: NOW + 6000, remote });
 
@@ -116,9 +134,16 @@ describe("reading", () => {
 
 describe("server entries", () => {
     it("reads the section's items into timestamps in milliseconds", () => {
-        const entries = serverEntries({ "3": { added_at: 1_800_000_000, product_id: "3" } });
+        const entries = serverEntries({ "3": { added_at: "1800000000", product_id: "3" } });
 
         expect(entries).toEqual([{ id: "3", at: 1_800_000_000_000 }]);
+    });
+
+    it("reads the empty list PHP sends and skips an entry that is not an object", () => {
+        expect(serverEntries([])).toEqual([]);
+        expect(serverEntries({ "5": null, "6": { added_at: "1800000000", product_id: "6" } })).toEqual([
+            { id: "6", at: 1_800_000_000_000 },
+        ]);
     });
 
     it("ignores a section that carries nothing usable", () => {

@@ -2,6 +2,8 @@
 //
 // SPDX-FileCopyrightText: 2026 Jeanmarcos Juarez
 // SPDX-License-Identifier: MIT
+import { list, map, num, shape, strictShape, text } from "MageObsidian_ModernFrontend::js/payload";
+
 export const STORAGE_KEYS = {
     viewed: "mage-obsidian-recently-viewed",
     compared: "mage-obsidian-recently-compared",
@@ -54,10 +56,9 @@ export interface SyncOptions {
     request?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
-interface ServerItem {
-    added_at?: number | string;
-    product_id?: number | string;
-}
+const serverItems = map(shape({ added_at: num(0), product_id: text("") }));
+
+const storedEntries = list(strictShape({ id: text(null), at: num(null), scope: text(undefined) }));
 
 function open(storage?: Storage): Storage | null {
     try {
@@ -72,13 +73,8 @@ function load(kind: RecentKind, storage: Storage | null): StoredEntry[] {
         return [];
     }
     try {
-        const parsed: unknown = JSON.parse(storage.getItem(STORAGE_KEYS[kind]) ?? "[]");
-        if (!Array.isArray(parsed)) {
-            return [];
-        }
-        return parsed.filter(
-            (entry): entry is StoredEntry =>
-                typeof entry === "object" && entry !== null && typeof entry.id === "string" && typeof entry.at === "number",
+        return storedEntries(JSON.parse(storage.getItem(STORAGE_KEYS[kind]) ?? "[]")).filter(
+            (entry): entry is StoredEntry => entry.id !== null && entry.at !== null,
         );
     } catch {
         return [];
@@ -126,17 +122,12 @@ export function record(kind: RecentKind, productId: string, config: RecentlyConf
     }
 }
 
-export function serverEntries(items: Record<string, ServerItem> | undefined): Entry[] {
-    if (!items || typeof items !== "object") {
-        return [];
-    }
-    return Object.entries(items).flatMap(([key, item]) => {
-        const addedAt = Number(item?.added_at);
-        if (!Number.isFinite(addedAt) || addedAt <= 0) {
-            return [];
-        }
-        return [{ id: String(item.product_id ?? key), at: Math.round(addedAt * 1000) }];
-    });
+export function serverEntries(items: unknown): Entry[] {
+    return Object.entries(serverItems(items)).flatMap(([key, item]) =>
+        item.added_at > 0
+            ? [{ id: item.product_id || key, at: Math.round(item.added_at * 1000) }]
+            : [],
+    );
 }
 
 export function recentIds(kind: RecentKind, config: RecentlyConfig, options: ReadOptions = {}): string[] {
